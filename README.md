@@ -41,3 +41,7 @@ npm test
 - `CORS_ORIGIN` — Allowed frontend origin (e.g. `https://abiddasurkar.github.io`)
 - `GOOGLE_CLIENT_ID` — Google OAuth2 client ID (optional override)
 - `PORT` — Server port (default `5000`)
+
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for branching, RBAC guidelines, and testing instructions.
