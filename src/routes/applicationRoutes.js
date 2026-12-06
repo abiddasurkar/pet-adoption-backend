@@ -74,8 +74,8 @@ router.post('/', authMiddleware, async (req, res) => {
       status: 'Pending',
     });
 
-    // Update pet status
-    await Pet.findByIdAndUpdate(petId, { status: 'Under Review' });
+    // Update pet status to pending (matches Pet.status enum)
+    await Pet.findByIdAndUpdate(petId, { status: 'pending' });
 
     res.status(201).json({ success: true, data: application });
   } catch (err) {
@@ -266,15 +266,22 @@ router.get('/', authMiddleware, adminMiddleware, async (req, res) => {
 router.put('/:id/approve', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const application = await Application.findById(req.params.id);
-    
+    if (!application) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
     // Update application
     application.status = 'Approved';
     application.adminNotes = req.body.adminNotes;
     application.decidedDate = new Date();
     await application.save();
 
-    // Update pet status to adopted
-    await Pet.findByIdAndUpdate(application.petId, { status: 'Adopted' });
+    // Update pet status to adopted (matches Pet.status enum)
+    await Pet.findByIdAndUpdate(application.petId, {
+      status: 'adopted',
+      adoptedBy: application.userId,
+      adoptionDate: new Date(),
+    });
 
     res.json({ success: true, data: application });
   } catch (err) {
@@ -332,15 +339,25 @@ router.put('/:id/approve', authMiddleware, adminMiddleware, async (req, res) => 
 router.put('/:id/reject', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const application = await Application.findById(req.params.id);
-    
+    if (!application) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
     // Update application
     application.status = 'Rejected';
     application.adminNotes = req.body.adminNotes;
     application.decidedDate = new Date();
     await application.save();
 
-    // Update pet status back to available
-    await Pet.findByIdAndUpdate(application.petId, { status: 'Available' });
+    // Update pet status back to available if no other pending apps
+    const otherPending = await Application.findOne({
+      petId: application.petId,
+      status: 'Pending',
+      _id: { $ne: application._id },
+    });
+    if (!otherPending) {
+      await Pet.findByIdAndUpdate(application.petId, { status: 'available' });
+    }
 
     res.json({ success: true, data: application });
   } catch (err) {
@@ -389,8 +406,13 @@ router.put('/:id/reject', authMiddleware, adminMiddleware, async (req, res) => {
 router.delete('/:id', authMiddleware, async (req, res) => {
   try {
     const application = await Application.findById(req.params.id);
-    
-    if (application.userId.toString() !== req.user.id) {
+    if (!application) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
+    const isOwner = application.userId.toString() === req.user.id;
+    const isAdmin = req.user.role === 'admin';
+    if (!isOwner && !isAdmin) {
       return res.status(403).json({ success: false, message: 'Unauthorized' });
     }
 
@@ -400,7 +422,7 @@ router.delete('/:id', authMiddleware, async (req, res) => {
     // Update pet status back to available if this was the only pending app
     const otherApps = await Application.findOne({ petId: application.petId, status: 'Pending' });
     if (!otherApps) {
-      await Pet.findByIdAndUpdate(application.petId, { status: 'Available' });
+      await Pet.findByIdAndUpdate(application.petId, { status: 'available' });
     }
 
     res.json({ success: true, message: 'Application withdrawn' });

@@ -55,6 +55,28 @@ router.get('/featured', async (req, res) => {
 });
 
 // ---------------------------------------------------
+// GET: Pet & Adoption Stats (Admin only, must come BEFORE /:id)
+// ---------------------------------------------------
+router.get('/stats', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const [total, available, pending, adopted] = await Promise.all([
+      Pet.countDocuments({}),
+      Pet.countDocuments({ status: 'available' }),
+      Pet.countDocuments({ status: 'pending' }),
+      Pet.countDocuments({ status: 'adopted' }),
+    ]);
+
+    return responseHandler.success(
+      res,
+      { total, available, pending, adopted },
+      'Pet stats retrieved successfully'
+    );
+  } catch (err) {
+    return responseHandler.error(res, err.message);
+  }
+});
+
+// ---------------------------------------------------
 // GET: All pets with filters + pagination
 // ---------------------------------------------------
 router.get('/', async (req, res) => {
