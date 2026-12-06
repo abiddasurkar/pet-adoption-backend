@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import { verifyGoogleIdToken } from '../utils/googleAuth.js';
+import { authMiddleware } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -220,6 +221,38 @@ router.post('/google', async (req, res) => {
   } catch (err) {
     const status = err.statusCode || 500;
     res.status(status).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/profile', authMiddleware, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    res.json({ success: true, data: user });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.put('/profile', authMiddleware, async (req, res) => {
+  try {
+    const allowedUpdates = {};
+    if (req.body.name !== undefined) allowedUpdates.name = String(req.body.name).trim();
+    if (req.body.phone !== undefined) allowedUpdates.phone = String(req.body.phone).trim();
+    if (req.body.address !== undefined) allowedUpdates.address = String(req.body.address).trim();
+
+    const user = await User.findByIdAndUpdate(req.user.id, allowedUpdates, {
+      new: true,
+      runValidators: true,
+    });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    res.json({ success: true, data: user });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
   }
 });
 
