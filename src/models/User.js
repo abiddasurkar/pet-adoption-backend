@@ -14,8 +14,15 @@ const userSchema = new mongoose.Schema(
     },
     passwordHash: { 
       type: String, 
-      required: [true, 'Password is required'],
+      required: function() {
+        return this.authProvider !== 'google';
+      },
       minlength: [6, 'Password must be at least 6 characters']
+    },
+    authProvider: {
+      type: String,
+      enum: ['local', 'google'],
+      default: 'local'
     },
     name: { 
       type: String, 

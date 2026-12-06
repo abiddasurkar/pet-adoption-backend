@@ -2,6 +2,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { verifyGoogleIdToken } from '../utils/googleAuth.js';
 
 const router = express.Router();
 
@@ -136,6 +137,12 @@ router.post('/login', async (req, res) => {
     }
 
     // Check password
+    if (!user.passwordHash) {
+      return res.status(400).json({
+        success: false,
+        message: 'This account uses Google Sign-In. Please continue with Google.',
+      });
+    }
     const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
     if (!isPasswordValid) {
       return res.status(400).json({ success: false, message: 'Invalid email or password' });
@@ -155,6 +162,64 @@ router.post('/login', async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/auth/google:
+ *   post:
+ *     summary: Authenticate or register user with Google ID token
+ *     tags: [Authentication]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [idToken]
+ *             properties:
+ *               idToken:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Google authentication successful
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AuthResponse'
+ *       401:
+ *         description: Invalid or expired Google ID token
+ */
+router.post('/google', async (req, res) => {
+  try {
+    const idToken = req.body?.idToken || req.body?.credential;
+    const googleProfile = await verifyGoogleIdToken(idToken);
+
+    let user = await User.findOne({ email: googleProfile.email });
+    if (!user) {
+      user = await User.create({
+        email: googleProfile.email,
+        name: googleProfile.name,
+        authProvider: 'google',
+        role: 'user',
+      });
+    }
+
+    const token = jwt.sign(
+      { id: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    res.json({
+      success: true,
+      token,
+      user: { id: user._id, email: user.email, name: user.name, role: user.role },
+    });
+  } catch (err) {
+    const status = err.statusCode || 500;
+    res.status(status).json({ success: false, message: err.message });
   }
 });
 
