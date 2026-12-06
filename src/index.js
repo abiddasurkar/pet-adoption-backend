@@ -215,20 +215,37 @@ app.use(express.urlencoded({ limit: '100mb', extended: true }));
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Connect MongoDB
-mongoose
-  .connect(process.env.MONGODB_URI)
-  .then(() => console.log('✅ MongoDB connected'))
-  .catch(err => console.error('❌ MongoDB error:', err));
+if (process.env.NODE_ENV !== 'test' && process.env.MONGODB_URI) {
+  mongoose
+    .connect(process.env.MONGODB_URI)
+    .then(() => console.log('✅ MongoDB connected'))
+    .catch(err => console.error('❌ MongoDB error:', err));
+}
 
-// Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/pets', petRoutes);
-app.use('/api/applications', applicationRoutes);
+// Fail fast with 503 when database is disconnected instead of buffering for 10s
+const requireDatabaseConnection = (req, res, next) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      message: 'Database unavailable. Please try again later.'
+    });
+  }
+  return next();
+};
 
 // Health check
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'Backend is running!' });
+  const isDbConnected = mongoose.connection.readyState === 1;
+  res.status(isDbConnected ? 200 : 503).json({
+    status: isDbConnected ? 'Backend is running!' : 'Database unavailable',
+    database: isDbConnected ? 'connected' : 'disconnected'
+  });
 });
+
+// Routes
+app.use('/api/auth', requireDatabaseConnection, authRoutes);
+app.use('/api/pets', requireDatabaseConnection, petRoutes);
+app.use('/api/applications', requireDatabaseConnection, applicationRoutes);
 
 // 404 handler
 app.use('*', (req, res) => {
@@ -242,7 +259,11 @@ app.use('*', (req, res) => {
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`📚 Swagger Docs: http://localhost:${PORT}/api-docs`);
-});
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`🚀 Server running on port ${PORT}`);
+    console.log(`📚 Swagger Docs: http://localhost:${PORT}/api-docs`);
+  });
+}
+
+export default app;
